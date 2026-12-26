@@ -1,0 +1,1725 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MovieLens-1M Cinema 3D • Trực quan hóa & Gợi ý Phim</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            serif: ['Playfair Display', 'serif'],
+          },
+          colors: {
+            gold: {
+              300: '#f3d893',
+              400: '#e5be67',
+              500: '#d4a246',
+              600: '#b3812d',
+            },
+            velvet: {
+              700: '#7a1220',
+              800: '#5a0c16',
+              900: '#36060c',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #080406;
+      color: #f5efe6;
+      user-select: none;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+    }
+
+    .cinema-glass {
+      background: rgba(16, 9, 12, 0.78);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(212, 162, 70, 0.32);
+      box-shadow: 0 10px 36px rgba(0, 0, 0, 0.68), inset 0 1px 0 rgba(243, 216, 147, 0.16);
+    }
+
+    .nav-btn {
+      transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .nav-btn:hover {
+      border-color: rgba(243, 216, 147, 0.65);
+      color: #f3d893;
+      background: rgba(212, 162, 70, 0.14);
+    }
+    .nav-btn.active {
+      background: linear-gradient(135deg, rgba(122, 18, 32, 0.94), rgba(212, 162, 70, 0.42));
+      border-color: #e5be67;
+      color: #fff8eb;
+      box-shadow: 0 0 20px rgba(212, 162, 70, 0.35);
+    }
+
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      z-index: 60;
+      opacity: 0;
+      transform: translate(-50%, -125%) scale(0.95);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+    #tooltip.visible {
+      opacity: 1;
+      transform: translate(-50%, -125%) scale(1);
+    }
+
+    #guide-bubble {
+      position: fixed;
+      pointer-events: none;
+      z-index: 45;
+      transform: translate(-50%, -100%);
+      transition: opacity 0.25s ease;
+    }
+    #guide-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      transform: translateX(-50%);
+      border-width: 8px 8px 0 8px;
+      border-style: solid;
+      border-color: rgba(212, 162, 70, 0.8) transparent transparent transparent;
+    }
+
+    .custom-scroll::-webkit-scrollbar { width: 5px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(0,0,0,0.25); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(212,162,70,0.5); border-radius: 999px; }
+
+    .vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 2;
+      background: radial-gradient(circle at center, transparent 54%, rgba(0, 0, 0, 0.56) 100%);
+    }
+  </style>
+
+  <!-- Three.js & OrbitControls -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <video id="cinemaVideo" src="./intro.mp4" muted playsinline crossorigin="anonymous" style="display:none;"></video>
+
+  <div id="canvas-container"></div>
+  <div class="vignette"></div>
+
+  <!-- Top Header HUD -->
+  <header class="fixed top-0 left-0 right-0 z-30 p-3 sm:p-4 pointer-events-none flex flex-col lg:flex-row lg:items-start lg:justify-between gap-2.5">
+    <!-- Left: Brand + Search Bar + Upload CSV/JSON -->
+    <div class="flex flex-col gap-2 pointer-events-auto w-full sm:w-[345px]">
+      <div class="cinema-glass rounded-2xl px-3.5 py-2 flex items-center gap-3 w-fit">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-velvet-700 via-velvet-800 to-gold-600 border border-gold-400/60 flex items-center justify-center shadow-lg">
+          <svg class="w-5 h-5 text-gold-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="font-serif font-bold text-sm sm:text-base tracking-wide text-gold-300 leading-tight">
+            MovieLens-1M Cinema 3D
+          </h1>
+          <p class="text-[10px] text-amber-100/75" id="db-count-label">80 phim kinh điển • 1.000.209 lượt đánh giá</p>
+        </div>
+      </div>
+
+      <!-- Search + Upload Row -->
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1">
+          <div class="cinema-glass rounded-xl flex items-center px-3 py-2 gap-2 border-gold-400/45">
+            <svg class="w-4 h-4 text-gold-400 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 103.5 10.5a7.5 7.5 0 0013.15 6.15z"/>
+            </svg>
+            <input id="movie-search-input" type="text" placeholder="Tìm phim (vd: Star Wars, Fargo...)" class="bg-transparent text-xs text-white placeholder-amber-100/45 focus:outline-none w-full" autocomplete="off" />
+            <button id="btn-clear-search" class="hidden text-amber-100/60 hover:text-gold-300 text-xs px-1" title="Xóa">✕</button>
+          </div>
+          <div id="search-dropdown" class="hidden absolute left-0 right-0 mt-1.5 cinema-glass rounded-xl max-h-60 overflow-y-auto custom-scroll p-1.5 z-50"></div>
+        </div>
+
+        <label class="cinema-glass cursor-pointer hover:border-gold-300 hover:text-gold-300 transition rounded-xl px-2.5 py-2 text-[11px] font-medium text-amber-100/90 shrink-0 flex items-center gap-1" title="Tải lên file CSV hoặc JSON phim riêng">
+          <span>📂</span>
+          <span class="hidden sm:inline">Nạp CSV/JSON</span>
+          <input id="file-upload" type="file" accept=".csv,.json" class="hidden" />
+        </label>
+      </div>
+    </div>
+
+    <!-- Right: Global Stats + Audio Toggle -->
+    <div class="flex flex-wrap items-center gap-2 pointer-events-auto">
+      <div class="cinema-glass rounded-2xl px-3.5 py-2 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-[11px] sm:text-xs">
+        <span class="text-amber-100/75">Điểm TB: <strong class="text-gold-300">3.58/5</strong></span>
+        <span class="text-gold-500/40">•</span>
+        <span class="text-amber-100/75">4 sao: <strong class="text-gold-300">34.9%</strong></span>
+        <span class="text-gold-500/40 hidden sm:inline">•</span>
+        <span class="text-amber-100/75 hidden sm:inline">Nam/Nữ: <strong class="text-white">75.4% / 24.6%</strong></span>
+      </div>
+
+      <button id="btn-audio" class="cinema-glass nav-btn rounded-2xl px-3.5 py-2 text-xs font-semibold text-amber-100/90 flex items-center gap-1.5 border-gold-400/40">
+        <span id="audio-icon">🔇</span>
+        <span id="audio-label">Âm thanh: Tắt</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Toast Status Message -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 cinema-glass rounded-full px-4 py-1.5 text-xs text-gold-300 opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+  <!-- Gender Split Legend (Seating View) -->
+  <aside id="seating-legend" class="fixed left-3 sm:left-4 bottom-24 z-20 cinema-glass rounded-2xl p-3 max-w-[245px] transition-all duration-300 opacity-0 -translate-x-4 pointer-events-none">
+    <div class="text-[10px] uppercase tracking-widest text-gold-400 font-semibold mb-1.5">Tỷ lệ giới tính (6.040 user)</div>
+    <div class="w-full h-2.5 rounded-full overflow-hidden flex bg-black/60 mb-1.5 border border-gold-500/25">
+      <div class="h-full bg-gradient-to-r from-sky-500 to-blue-600" style="width: 75.4%"></div>
+      <div class="h-full bg-gradient-to-r from-rose-500 to-amber-400" style="width: 24.6%"></div>
+    </div>
+    <div class="flex justify-between text-[11px] leading-tight">
+      <span class="text-sky-300"><strong class="text-white">Nam 75.4%</strong><br><span class="text-[10px] text-amber-100/60">4.331 • TB 3.569</span></span>
+      <span class="text-right text-rose-300"><strong class="text-white">Nữ 24.6%</strong><br><span class="text-[10px] text-amber-100/60">TB 3.620</span></span>
+    </div>
+    <p class="text-[10px] text-amber-100/65 mt-2 pt-1.5 border-t border-gold-500/20 leading-snug">
+      Khán giả ngồi kín/thưa đúng mật độ từng độ tuổi. Càng lớn tuổi chấm càng cao (3.508 → 3.767).
+    </p>
+  </aside>
+
+  <!-- Right Side Closeable Detail & Recommendation Card -->
+  <section id="detail-card" class="fixed right-3 sm:right-4 top-24 z-30 w-[290px] sm:w-[335px] cinema-glass rounded-2xl p-4 transition-all duration-300 opacity-0 translate-x-6 pointer-events-none max-h-[72vh] overflow-y-auto custom-scroll">
+    <div class="flex items-start justify-between gap-2 mb-3">
+      <div>
+        <span id="detail-badge" class="inline-block text-[10px] font-semibold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-velvet-800/90 text-gold-300 border border-gold-400/40 mb-1.5">
+          Chi tiết
+        </span>
+        <h2 id="detail-title" class="font-serif text-lg font-bold text-white leading-snug">—</h2>
+        <p id="detail-genres" class="text-[11px] text-gold-300/80 mt-0.5"></p>
+      </div>
+      <button id="btn-close-detail" class="p-1.5 rounded-lg text-amber-100/60 hover:text-gold-300 hover:bg-white/10 transition" aria-label="Đóng">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+        </svg>
+      </button>
+    </div>
+
+    <div id="detail-stats" class="grid grid-cols-2 gap-2 mb-3"></div>
+
+    <div class="p-3 rounded-xl bg-black/40 border border-gold-500/20">
+      <div class="text-[10px] uppercase tracking-widest text-gold-400 font-semibold mb-1">Nhận xét chính</div>
+      <p id="detail-desc" class="text-xs text-amber-50/90 leading-relaxed">—</p>
+    </div>
+
+    <!-- 3D Recommendation Results -->
+    <div id="rec-section" class="hidden mt-3 pt-3 border-t border-gold-500/25">
+      <div class="flex items-center justify-between mb-2">
+        <span class="text-[10px] uppercase tracking-widest text-gold-300 font-semibold">✨ 3 Phim tương tự nhất</span>
+        <span class="text-[10px] text-amber-100/50">Jaccard + Điểm TB</span>
+      </div>
+      <div id="rec-list" class="flex flex-col gap-1.5"></div>
+    </div>
+  </section>
+
+  <!-- Bottom Navigation Bar -->
+  <nav class="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 w-[96%] sm:w-auto max-w-4xl">
+    <div class="cinema-glass rounded-2xl p-1.5 flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5">
+      <button data-view="overview" class="nav-btn active flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2.5 rounded-xl border border-transparent text-[11px] sm:text-xs font-medium text-amber-100/85 whitespace-nowrap">
+        Toàn cảnh
+      </button>
+      <button data-view="marquee" class="nav-btn flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2.5 rounded-xl border border-transparent text-[11px] sm:text-xs font-medium text-amber-100/85 whitespace-nowrap">
+        Thể loại &amp; Điểm
+      </button>
+      <button data-view="posters" class="nav-btn flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2.5 rounded-xl border border-transparent text-[11px] sm:text-xs font-medium text-amber-100/85 whitespace-nowrap">
+        Phổ biến ≠ Điểm cao
+      </button>
+      <button data-view="seating" class="nav-btn flex-1 sm:flex-initial px-2.5 sm:px-3.5 py-2.5 rounded-xl border border-transparent text-[11px] sm:text-xs font-medium text-amber-100/85 whitespace-nowrap">
+        Hành vi khán giả
+      </button>
+      <button id="btn-tour-guide" class="nav-btn flex-1 sm:flex-initial px-3 sm:px-4 py-2.5 rounded-xl border border-gold-400/60 bg-gold-500/20 text-[11px] sm:text-xs font-semibold text-gold-300 whitespace-nowrap flex items-center justify-center gap-1.5">
+        <span>🎩</span>
+        <span id="tour-btn-label">Bắt đầu Tour HDV</span>
+      </button>
+    </div>
+    <p class="text-center text-[10px] text-amber-100/50 mt-1.5 hidden sm:block">
+      Kéo chuột để xoay • Cuộn để phóng to • Phím <strong>W/A/S/D</strong> hoặc mũi tên để lái HDV • Click vào Poster/Bảng/Ghế để xem chi tiết
+    </p>
+  </nav>
+
+  <!-- Floating Speech Bubble over 3D Tour Guide -->
+  <div id="guide-bubble" class="cinema-glass rounded-2xl px-3.5 py-2.5 max-w-[270px] text-xs opacity-0 border-gold-400/80 shadow-2xl">
+    <div class="flex items-center gap-1.5 mb-1">
+      <span class="text-xs">🎩</span>
+      <span class="font-serif font-bold text-gold-300 text-[11px] tracking-wide">Hướng dẫn viên rạp phim</span>
+    </div>
+    <p id="guide-bubble-text" class="text-[11px] text-amber-50/95 leading-snug">Xin chào bạn!</p>
+  </div>
+
+  <!-- Floating Hover Tooltip -->
+  <div id="tooltip" class="cinema-glass rounded-xl px-3 py-2 text-xs max-w-[240px]">
+    <div id="tooltip-title" class="font-serif font-bold text-gold-300 leading-tight mb-0.5"></div>
+    <div id="tooltip-sub" class="text-[11px] text-amber-50/90"></div>
+  </div>
+
+  <!-- Main Three.js Application -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. WEB AUDIO API (SFX) & WEB SPEECH API (GIỌNG NÓI TIẾNG VIỆT)
+    // =========================================================================
+    let audioEnabled = false;
+    let audioCtx = null;
+    const btnAudio = document.getElementById('btn-audio');
+    const audioIcon = document.getElementById('audio-icon');
+    const audioLabel = document.getElementById('audio-label');
+
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    function playChime(freqStart = 523.25, freqEnd = 783.99, duration = 0.28) {
+      if (!audioEnabled) return;
+      ensureAudioContext();
+      if (!audioCtx) return;
+      try {
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freqStart, now);
+        osc.frequency.exponentialRampToValueAtTime(freqEnd, now + duration);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.09, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration + 0.15);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.18);
+      } catch (e) { /* ignore audio errors */ }
+    }
+
+    function speakText(text) {
+      if (!audioEnabled || !('speechSynthesis' in window)) return;
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = 'vi-VN';
+        utter.rate = 1.02;
+        utter.pitch = 1.0;
+        const voices = window.speechSynthesis.getVoices();
+        const viVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('vi'));
+        if (viVoice) utter.voice = viVoice;
+        window.speechSynthesis.speak(utter);
+      } catch (e) { /* ignore speech errors */ }
+    }
+
+    btnAudio.addEventListener('click', () => {
+      audioEnabled = !audioEnabled;
+      audioIcon.textContent = audioEnabled ? '🔊' : '🔇';
+      audioLabel.textContent = audioEnabled ? 'Âm thanh: Bật' : 'Âm thanh: Tắt';
+      btnAudio.classList.toggle('active', audioEnabled);
+      if (audioEnabled) {
+        ensureAudioContext();
+        playChime(440, 659.25, 0.25);
+        showToast('Đã bật âm thanh & giọng nói HDV tiếng Việt');
+        speakText('Đã bật âm thanh. Chào mừng bạn đến với rạp chiếu phim! Trên màn hình là top 10 bộ phim có điểm đánh giá trung bình cao nhất');
+      } else {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        showToast('Đã tắt âm thanh');
+      }
+    });
+
+    function showToast(msg, ms = 2800) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => toast.classList.add('opacity-0'), ms);
+    }
+
+    // =========================================================================
+    // 2. KHO 80 BỘ PHIM KINH ĐIỂN (ĐẦY ĐỦ 18 THỂ LOẠI MOVIELENS-1M)
+    // =========================================================================
+    const POSTERS_LEFT = [
+      { id: 'american-beauty', title: 'American Beauty', year: 1999, genres: ['Comedy', 'Drama'], avgRating: 4.32, ratingCount: 3428, accent: '#e11d48', bg1: '#2a060e', bg2: '#881337', tag: 'Phổ biến #1', badge: 'Top phổ biến • Tường trái', desc: 'Bộ phim có lượng đánh giá cao nhất trong MovieLens-1M.' },
+      { id: 'star-wars-4', title: 'Star Wars: A New Hope', year: 1977, genres: ['Action', 'Adventure', 'Fantasy', 'Sci-Fi'], avgRating: 4.45, ratingCount: 2991, accent: '#38bdf8', bg1: '#050b18', bg2: '#1e3a8a', tag: 'Phổ biến #2', badge: 'Top phổ biến • Tường trái', desc: 'Tượng đài khoa học viễn tưởng có độ phủ sóng cực lớn.' },
+      { id: 'jurassic-park', title: 'Jurassic Park', year: 1993, genres: ['Action', 'Adventure', 'Sci-Fi'], avgRating: 3.76, ratingCount: 2672, accent: '#f59e0b', bg1: '#1f1204', bg2: '#78350f', tag: 'Phổ biến #3', badge: 'Top phổ biến • Tường trái', desc: 'Minh chứng rõ nhất cho “Phổ biến ≠ Điểm cao”.' },
+      { id: 'terminator-2', title: 'Terminator 2', year: 1991, genres: ['Action', 'Sci-Fi', 'Thriller'], avgRating: 4.06, ratingCount: 2649, accent: '#60a5fa', bg1: '#070f1d', bg2: '#1e3a5f', tag: 'Phổ biến #4', badge: 'Top phổ biến • Tường trái', desc: 'Siêu phẩm hành động – viễn tưởng thập niên 90.' },
+      { id: 'back-to-future', title: 'Back to the Future', year: 1985, genres: ['Comedy', 'Sci-Fi'], avgRating: 3.99, ratingCount: 2583, accent: '#fb923c', bg1: '#1a0c04', bg2: '#7c2d12', tag: 'Phổ biến #5', badge: 'Top phổ biến • Tường trái', desc: 'Biểu tượng giải trí pha trộn hài hước và du hành thời gian.' }
+    ];
+
+    const POSTERS_RIGHT = [
+      { id: 'sanjuro', title: 'Sanjuro', year: 1962, genres: ['Action', 'Adventure'], avgRating: 4.61, ratingCount: 69, accent: '#f3d893', bg1: '#1f1606', bg2: '#714e13', tag: '★ 4.61 Điểm cao', badge: 'Top điểm cao • Tường phải', desc: 'Kiệt tác điện ảnh Nhật Bản dẫn đầu điểm TB (phim ≥50 lượt).' },
+      { id: 'seven-samurai', title: 'Seven Samurai', year: 1954, genres: ['Action', 'Drama'], avgRating: 4.56, ratingCount: 628, accent: '#e5be67', bg1: '#181410', bg2: '#5c4620', tag: '★ 4.56 Điểm cao', badge: 'Top điểm cao • Tường phải', desc: 'Siêu phẩm kinh điển của Akira Kurosawa.' },
+      { id: 'shawshank', title: 'Shawshank Redemption', year: 1994, genres: ['Drama'], avgRating: 4.55, ratingCount: 2227, accent: '#d4a246', bg1: '#0c1522', bg2: '#4d3c1c', tag: '★ 4.55 Điểm cao', badge: 'Top điểm cao • Tường phải', desc: 'Hội tụ cả lượt xem lớn lẫn điểm số gần như tuyệt đối.' },
+      { id: 'godfather', title: 'The Godfather', year: 1972, genres: ['Action', 'Crime', 'Drama'], avgRating: 4.52, ratingCount: 2223, accent: '#fde68a', bg1: '#150d08', bg2: '#523415', tag: '★ 4.52 Điểm cao', badge: 'Top điểm cao • Tường phải', desc: 'Tượng đài phim tội phạm – tâm lý mọi thời đại.' },
+      { id: 'schindlers-list', title: "Schindler's List", year: 1993, genres: ['Drama', 'War'], avgRating: 4.51, ratingCount: 2304, accent: '#fcd34d', bg1: '#111111', bg2: '#453a21', tag: '★ 4.51 Điểm cao', badge: 'Top điểm cao • Tường phải', desc: 'Tác phẩm lịch sử – chiến tranh đầy xúc động.' }
+    ];
+
+    // 70 phim bổ sung để tổng cộng đúng 80 phim thuộc đủ 18 thể loại MovieLens-1M
+    const RAW_EXTRA_70 = [
+      ['Star Wars: Empire Strikes Back', 1980, 'Action|Adventure|Drama|Sci-Fi|War', 4.29, 2990],
+      ['Star Wars: Return of the Jedi', 1983, 'Action|Adventure|Romance|Sci-Fi|War', 4.02, 2883],
+      ['Saving Private Ryan', 1998, 'Action|Drama|War', 4.34, 2653],
+      ['The Matrix', 1999, 'Action|Sci-Fi|Thriller', 4.32, 2590],
+      ['Silence of the Lambs', 1991, 'Drama|Thriller', 4.35, 2578],
+      ['Raiders of the Lost Ark', 1981, 'Action|Adventure', 4.48, 2514],
+      ['Men in Black', 1997, 'Action|Adventure|Comedy|Sci-Fi', 3.74, 2538],
+      ['Fargo', 1996, 'Crime|Drama|Thriller', 4.25, 2513],
+      ['Sixth Sense', 1999, 'Thriller', 4.41, 2459],
+      ['Braveheart', 1995, 'Action|Drama|War', 4.23, 2443],
+      ['Shakespeare in Love', 1998, 'Comedy|Romance', 4.13, 2369],
+      ['Princess Bride', 1987, 'Action|Adventure|Comedy|Romance', 4.30, 2318],
+      ['L.A. Confidential', 1997, 'Crime|Film-Noir|Mystery|Thriller', 4.22, 2288],
+      ['Groundhog Day', 1993, 'Comedy|Romance', 3.95, 2278],
+      ['E.T. the Extra-Terrestrial', 1982, "Children's|Drama|Fantasy|Sci-Fi", 3.97, 2269],
+      ['Ghostbusters', 1984, 'Comedy|Horror', 3.91, 2181],
+      ['Pulp Fiction', 1994, 'Crime|Drama', 4.28, 2171],
+      ['Forrest Gump', 1994, 'Comedy|Romance|War', 4.09, 2194],
+      ['Toy Story', 1995, "Animation|Children's|Comedy", 4.15, 2077],
+      ['Alien', 1979, 'Action|Horror|Sci-Fi|Thriller', 4.16, 2024],
+      ['Aliens', 1986, 'Action|Sci-Fi|Thriller|War', 4.13, 1820],
+      ['Blade Runner', 1982, 'Film-Noir|Sci-Fi', 4.27, 1800],
+      ['Being John Malkovich', 1999, 'Comedy', 4.13, 2241],
+      ['The Godfather: Part II', 1974, 'Action|Crime|Drama', 4.36, 1692],
+      ['Usual Suspects', 1995, 'Crime|Thriller', 4.52, 1783],
+      ['Casablanca', 1942, 'Drama|Romance|War', 4.41, 1669],
+      ['Rear Window', 1954, 'Mystery|Thriller', 4.48, 1050],
+      ['Psycho', 1960, 'Horror|Thriller', 4.22, 1263],
+      ['Chinatown', 1974, 'Film-Noir|Mystery|Thriller', 4.34, 1185],
+      ['Sunset Blvd.', 1950, 'Film-Noir', 4.49, 470],
+      ['Maltese Falcon', 1941, 'Film-Noir|Mystery', 4.40, 1043],
+      ['Double Indemnity', 1944, 'Crime|Film-Noir', 4.42, 551],
+      ['Touch of Evil', 1958, 'Crime|Film-Noir|Thriller', 4.18, 390],
+      ['Third Man', 1949, 'Mystery|Thriller', 4.45, 480],
+      ['Citizen Kane', 1941, 'Drama', 4.39, 1116],
+      ['One Flew Over the Cuckoo’s Nest', 1975, 'Drama', 4.39, 1725],
+      ['GoodFellas', 1990, 'Crime|Drama', 4.28, 1657],
+      ['Apocalypse Now', 1979, 'Drama|War', 4.24, 1176],
+      ['Full Metal Jacket', 1987, 'Action|Drama|War', 4.10, 1030],
+      ['Platoon', 1986, 'Drama|War', 4.02, 1094],
+      ['Dr. Strangelove', 1964, 'Sci-Fi|War', 4.45, 1367],
+      ['2001: A Space Odyssey', 1968, 'Drama|Mystery|Sci-Fi|Thriller', 4.07, 1716],
+      ['A Clockwork Orange', 1971, 'Sci-Fi', 4.08, 1221],
+      ['The Shining', 1980, 'Horror', 4.10, 1087],
+      ['The Exorcist', 1973, 'Horror', 3.96, 885],
+      ['Halloween', 1978, 'Horror', 3.63, 760],
+      ['Scream', 1996, 'Horror|Thriller', 3.60, 1384],
+      ['The Blair Witch Project', 1999, 'Horror', 3.03, 1237],
+      ['Singin’ in the Rain', 1952, 'Musical|Romance', 4.28, 751],
+      ['The Wizard of Oz', 1939, "Adventure|Children's|Drama|Musical", 4.25, 1718],
+      ['The Sound of Music', 1965, 'Musical', 3.93, 882],
+      ['West Side Story', 1961, 'Musical|Romance', 3.85, 610],
+      ['The Lion King', 1994, "Animation|Children's|Musical", 3.88, 1121],
+      ['Aladdin', 1992, "Animation|Children's|Comedy|Musical", 3.79, 1351],
+      ['Beauty and the Beast', 1991, "Animation|Children's|Musical", 3.89, 1060],
+      ['Toy Story 2', 1999, "Animation|Children's|Comedy", 4.22, 1585],
+      ['Snow White and the Seven Dwarfs', 1937, "Animation|Children's|Musical", 3.85, 763],
+      ['The Good, the Bad and the Ugly', 1966, 'Action|Western', 4.30, 822],
+      ['Unforgiven', 1992, 'Western', 4.09, 987],
+      ['Butch Cassidy and the Sundance Kid', 1969, 'Action|Comedy|Western', 4.22, 1419],
+      ['Dances with Wolves', 1990, 'Adventure|Drama|Western', 3.91, 1368],
+      ['High Noon', 1952, 'Western', 4.18, 430],
+      ['Hoop Dreams', 1994, 'Documentary', 4.26, 480],
+      ['Roger & Me', 1989, 'Comedy|Documentary', 3.86, 490],
+      ['Crumb', 1994, 'Documentary', 4.09, 310],
+      ['Buena Vista Social Club', 1999, 'Documentary', 4.12, 340],
+      ['Stop Making Sense', 1984, 'Documentary|Musical', 4.38, 280],
+      ['When Harry Met Sally', 1989, 'Comedy|Romance', 4.07, 1568],
+      ['Annie Hall', 1977, 'Comedy|Romance', 4.14, 1334],
+      ['Monty Python and the Holy Grail', 1975, 'Comedy', 4.34, 1599]
+    ];
+
+    let ALL_MOVIES = [
+      ...POSTERS_LEFT,
+      ...POSTERS_RIGHT,
+      ...RAW_EXTRA_70.map((r, i) => ({
+        id: `extra-${i}`,
+        title: r[0],
+        year: r[1],
+        genres: r[2].split('|'),
+        avgRating: r[3],
+        ratingCount: r[4],
+        desc: `Phim thuộc hệ thống MovieLens-1M (${r[2].replaceAll('|', ', ')}).`
+      }))
+    ];
+
+    function updateDbCountLabel() {
+      document.getElementById('db-count-label').textContent = `${ALL_MOVIES.length.toLocaleString('vi-VN')} phim • 1.000.209 lượt đánh giá`;
+    }
+    updateDbCountLabel();
+
+    // Tính độ tương đồng: Jaccard Similarity (thể loại) + độ gần điểm trung bình
+    function getSimilarMovies(targetMovie, count = 3) {
+      const tSet = new Set(targetMovie.genres);
+      return ALL_MOVIES
+        .filter(m => m.id !== targetMovie.id)
+        .map(m => {
+          const shared = m.genres.filter(g => tSet.has(g));
+          const unionSize = new Set([...targetMovie.genres, ...m.genres]).size;
+          const jaccard = unionSize > 0 ? shared.length / unionSize : 0;
+          const ratingProx = 1 - Math.min(1, Math.abs(targetMovie.avgRating - m.avgRating) / 2.0);
+          const score = jaccard * 0.72 + ratingProx * 0.28;
+          const pct = Math.min(99, Math.max(35, Math.round(score * 100)));
+          return { movie: m, shared, pct };
+        })
+        .sort((a, b) => b.pct - a.pct || b.shared.length - a.shared.length)
+        .slice(0, count);
+    }
+
+    // Nạp file CSV / JSON từ máy tính người dùng
+    // Nạp file CSV / JSON từ máy tính người dùng
+    function splitLine(line, sep) {
+      if (!line.includes('"')) return line.split(sep).map(c => c.trim());
+      const out = [];
+      let cur = '', quoted = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (quoted && line[i + 1] === '"') { cur += '"'; i++; }
+          else quoted = !quoted;
+        } else if (ch === sep && !quoted) {
+          out.push(cur.trim());
+          cur = '';
+        } else cur += ch;
+      }
+      out.push(cur.trim());
+      return out;
+    }
+
+    function parseCSV(text) {
+      const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+      if (!lines.length) return [];
+      const sep = [',', ';', '\t'].sort((a, b) => lines[0].split(b).length - lines[0].split(a).length)[0];
+
+      // Tìm cột theo tên, không theo vị trí cố định
+      const header = splitLine(lines[0], sep).map(h => h.toLowerCase());
+      const col = (...names) => header.findIndex(h => names.includes(h));
+      let iTitle = col('title'), iGenres = col('genres'), iRating = col('rating', 'avgrating');
+      let iYear = col('year'), iId = col('movieid'), iCount = col('ratingcount');
+      let start = 1;
+      if (iTitle < 0) { // không có tiêu đề: Title,Year,Genres,Rating
+        iTitle = 0; iYear = 1; iGenres = 2; iRating = 3; iId = iCount = -1; start = 0;
+      }
+
+      const map = new Map();
+      for (let i = start; i < lines.length; i++) {
+        const c = splitLine(lines[i], sep);
+        const raw = c[iTitle];
+        const rating = Number(c[iRating]);
+        if (!raw || !rating) continue;
+
+        const key = iId >= 0 ? c[iId] : `${raw}|${c[iYear] || ''}`;
+        const n = iCount >= 0 ? Number(c[iCount]) || 1 : 1;
+        let m = map.get(key);
+        if (!m) {
+          const y = raw.match(/\((\d{4})\)\s*$/);
+          m = {
+            id: `csv-${map.size}`,
+            title: raw.replace(/\s*\(\d{4}\)\s*$/, '').replace(/^(.*), (The|A|An)$/, '$2 $1'),
+            year: Number(c[iYear]) || (y ? Number(y[1]) : 2000),
+            genres: (c[iGenres] || 'Drama').split('|'),
+            sum: 0,
+            ratingCount: 0,
+            desc: 'Dữ liệu nạp từ file CSV của bạn.'
+          };
+          map.set(key, m);
+        }
+        m.sum += rating * n;
+        m.ratingCount += n;
+      }
+      return [...map.values()].map(m => ({ ...m, avgRating: m.sum / m.ratingCount }));
+    }
+
+    document.getElementById('file-upload').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      showToast('Đang đọc file...', 60000);
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        try {
+          const text = String(ev.target.result || '');
+          let loaded = [];
+          if (file.name.toLowerCase().endsWith('.json')) {
+            const arr = JSON.parse(text);
+            if (Array.isArray(arr)) {
+              loaded = arr.map((r, i) => ({
+                id: r.id || `custom-${i}`,
+                title: r.Title || r.title || `Movie ${i + 1}`,
+                year: Number(r.Year || r.year || 2000),
+                genres: Array.isArray(r.Genres || r.genres) ? (r.Genres || r.genres) : String(r.Genres || r.genres || 'Drama').split('|'),
+                avgRating: Number(r.AvgRating || r.avgRating || 3.5),
+                ratingCount: Number(r.RatingCount || r.ratingCount || 100),
+                desc: 'Dữ liệu nạp từ file JSON của bạn.'
+              }));
+            }
+          } else {
+            loaded = parseCSV(text);
+          }
+          if (!loaded.length) return showToast('Không đọc được dòng dữ liệu hợp lệ trong file.');
+
+          ALL_MOVIES = loaded; // thay hẳn dữ liệu cũ, không cộng 10 poster
+          const total = loaded.reduce((s, m) => s + m.ratingCount, 0);
+          document.getElementById('db-count-label').textContent =
+            `${loaded.length.toLocaleString('vi-VN')} phim • ${total.toLocaleString('vi-VN')} lượt đánh giá`;
+          playChime(523.25, 880, 0.35);
+          showToast(`Đã nạp ${loaded.length.toLocaleString('vi-VN')} phim từ ${file.name}!`);
+        } catch (err) {
+          console.error(err);
+          showToast('Lỗi định dạng file CSV/JSON.');
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    // Dữ liệu 7 nhóm tuổi MovieLens-1M cho dãy ghế khán giả
+    const SEAT_ROWS_DATA = [
+      { age: 'Under 18', rating: 3.549, votes: 27211, occupancy: 0.25, color: 0x5c1a24, note: 'Nhóm dưới 18 tuổi chiếm tỷ trọng nhỏ nhất (27.211 lượt đánh giá).' },
+      { age: '18–24 tuổi', rating: 3.508, votes: 183536, occupancy: 0.72, color: 0x6e1420, note: 'Nhóm khán giả trẻ chấm điểm khắt khe nhất (3.508/5) nhưng rất đông đảo.' },
+      { age: '25–34 tuổi', rating: 3.545, votes: 395556, occupancy: 1.0, color: 0x991b2a, highlight: true, note: 'Nhóm tuổi đông nhất toàn rạp với 395.556 lượt đánh giá (gần 40% dữ liệu).' },
+      { age: '35–44 tuổi', rating: 3.618, votes: 199003, occupancy: 0.76, color: 0x852522, note: 'Nhóm trung niên có mật độ khán giả cao thứ 2 và điểm số tăng dần.' },
+      { age: '45–49 tuổi', rating: 3.638, votes: 83633, occupancy: 0.45, color: 0x9e4221, note: 'Xu hướng càng lớn tuổi chấm càng dễ tính tiếp tục thể hiện rõ.' },
+      { age: '50–55 tuổi', rating: 3.715, votes: 72490, occupancy: 0.42, color: 0xb87625, note: 'Vượt ngưỡng 3.7 điểm trung bình, ưu ái các phim kinh điển.' },
+      { age: '56+ tuổi', rating: 3.767, votes: 38780, occupancy: 0.28, color: 0xd4a246, note: 'Nhóm tuổi chấm điểm cao nhất & rộng lượng nhất (3.767/5).' }
+    ];
+
+    const MARQUEE_LEFT = {
+      title: 'THỂ LOẠI HÚT KHÁCH NHẤT',
+      subtitle: 'Theo tổng số lượt đánh giá',
+      items: [
+        { name: 'Comedy', value: '356.580 lượt', color: '#ff8a8a' },
+        { name: 'Drama', value: '354.529 lượt', color: '#f3d893' },
+        { name: 'Horror (Thấp nhất)', value: 'TB 3.215 / 5', color: '#fb7185' }
+      ],
+      badge: 'Bảng Marquee • Lượt xem',
+      rating: 'Horror thấp nhất: 3.215',
+      votes: 'Top 1: 356.580 lượt',
+      desc: 'Comedy và Drama áp đảo về lượng đánh giá. Ngược lại, Horror có điểm trung bình thấp nhất (3.215/5).'
+    };
+
+    const MARQUEE_RIGHT = {
+      title: 'THỂ LOẠI ĐIỂM CAO NHẤT',
+      subtitle: 'Theo điểm đánh giá trung bình',
+      items: [
+        { name: 'Film-Noir', value: '★ 4.075 / 5', color: '#f3d893' },
+        { name: 'Documentary', value: '★ 3.933 / 5', color: '#fde68a' },
+        { name: 'War', value: '★ 3.893 / 5', color: '#fbbf24' }
+      ],
+      badge: 'Bảng Marquee • Chất lượng',
+      rating: 'Cao nhất: 4.075 / 5',
+      votes: 'Top 3 thể loại tinh hoa',
+      desc: 'Film-Noir, Documentary và War dẫn đầu về điểm trung bình dù lượng người xem khiêm tốn hơn Comedy/Drama.'
+    };
+
+    // =========================================================================
+    // 3. KHỞI TẠO THREE.JS SCENE, CAMERA, RENDERER & ÁNH SÁNG RẠP CỔ ĐIỂN
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090507);
+    scene.fog = new THREE.FogExp2(0x090507, 0.02);
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 5.8, 17.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minPolarAngle = 0.15;
+    controls.minDistance = 4;
+    controls.maxDistance = 24;
+    controls.target.set(0, 3.2, -5.0);
+
+    const ambientLight = new THREE.AmbientLight(0x4a2e22, 0.95);
+    scene.add(ambientLight);
+
+    const screenLight = new THREE.PointLight(0xf3d893, 30, 34);
+    screenLight.position.set(0, 4.8, -9.5);
+    scene.add(screenLight);
+
+    const warmCeilingLight = new THREE.PointLight(0xd4a246, 20, 30);
+    warmCeilingLight.position.set(0, 9.6, 2);
+    scene.add(warmCeilingLight);
+
+    const boothLight = new THREE.SpotLight(0xfff1d6, 24, 44, Math.PI * 0.22, 0.6);
+    boothLight.position.set(0, 8.8, 15.5);
+    boothLight.target.position.set(0, 4.8, -13.0);
+    scene.add(boothLight, boothLight.target);
+
+    // Kiến trúc rạp
+    const ROOM_W = 24;
+    const ROOM_L = 32;
+    const ROOM_H = 10.8;
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROOM_W, ROOM_L),
+      new THREE.MeshStandardMaterial({ color: 0x160a0d, roughness: 0.92 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.set(0, 0, 2);
+    scene.add(floor);
+
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x1b090d, roughness: 0.85 });
+    const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, ROOM_H, ROOM_L), wallMat);
+    leftWall.position.set(-ROOM_W / 2, ROOM_H / 2, 2);
+    scene.add(leftWall);
+
+    const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, ROOM_H, ROOM_L), wallMat);
+    rightWall.position.set(ROOM_W / 2, ROOM_H / 2, 2);
+    scene.add(rightWall);
+
+    const frontWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, ROOM_H, 0.5), new THREE.MeshStandardMaterial({ color: 0x120609, roughness: 0.9 }));
+    frontWall.position.set(0, ROOM_H / 2, -14);
+    scene.add(frontWall);
+
+    const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, ROOM_H, 0.5), wallMat);
+    backWall.position.set(0, ROOM_H / 2, 18);
+    scene.add(backWall);
+
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(ROOM_W, ROOM_L),
+      new THREE.MeshStandardMaterial({ color: 0x070407, roughness: 1 })
+    );
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, ROOM_H, 2);
+    scene.add(ceiling);
+
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: 0xd4a246,
+      emissive: 0x4f3509,
+      emissiveIntensity: 0.42,
+      metalness: 0.85,
+      roughness: 0.25
+    });
+
+    // Viền vàng dọc tường
+    [-ROOM_W / 2 + 0.22, ROOM_W / 2 - 0.22].forEach((x) => {
+      const topTrim = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.16, ROOM_L), goldMat);
+      topTrim.position.set(x, ROOM_H - 0.45, 2);
+      scene.add(topTrim);
+      const midTrim = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, ROOM_L), goldMat);
+      midTrim.position.set(x, 1.35, 2);
+      scene.add(midTrim);
+    });
+
+    // Rèm nhung đỏ hai bên sân khấu
+    const curtainMat = new THREE.MeshStandardMaterial({ color: 0x5f0a16, roughness: 0.82 });
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i++) {
+        const fold = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, ROOM_H - 0.5, 16), curtainMat);
+        fold.position.set(side * (8.4 + i * 0.72), (ROOM_H - 0.5) / 2, -13.1 + (i % 2) * 0.12);
+        scene.add(fold);
+      }
+    }
+
+    // Sân khấu
+    const stage = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.55, 3.6), new THREE.MeshStandardMaterial({ color: 0x220c11, roughness: 0.85 }));
+    stage.position.set(0, 0.275, -12.1);
+    scene.add(stage);
+    const stageTrim = new THREE.Mesh(new THREE.BoxGeometry(19.56, 0.08, 0.12), goldMat);
+    stageTrim.position.set(0, 0.54, -10.3);
+    scene.add(stageTrim);
+
+    // Đèn dẫn lối đi
+    const aisleLightMat = new THREE.MeshBasicMaterial({ color: 0xf3d893 });
+    for (let i = 0; i < 11; i++) {
+      const z = -7.8 + i * 2.15;
+      for (const side of [-1, 1]) {
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, 0.65), aisleLightMat);
+        strip.position.set(side * 6.9, 0.04, z);
+        scene.add(strip);
+      }
+    }
+
+    // Trần sao nhẹ
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 280;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      starPos[i * 3] = (Math.random() - 0.5) * (ROOM_W - 2);
+      starPos[i * 3 + 1] = ROOM_H - 0.12 - Math.random() * 0.25;
+      starPos[i * 3 + 2] = (Math.random() - 0.5) * (ROOM_L - 2) + 2;
+    }
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xf3d893, size: 0.12, transparent: true, opacity: 0.8 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    // =========================================================================
+    // 4. MÀN ẢNH CHÍNH & CHÙM TIA MÁY CHIẾU
+    // =========================================================================
+ function createMainScreenTexture() {
+  const video = document.getElementById('cinemaVideo');
+  const videoTexture = new THREE.VideoTexture(video);
+  videoTexture.colorSpace = THREE.SRGBColorSpace;
+
+  video.addEventListener('ended', () => {
+    video.pause();
+    video.currentTime = 0;
+  });
+
+  // 1. Tự chạy không tiếng ngay khi mở web
+  video.muted = true;
+  video.play().catch(() => {});
+
+  // 2. Bật tiếng ngay ở cú click đầu tiên vào màn hình
+  const unmuteVideo = () => {
+    video.muted = false;
+    video.volume = 1.0;
+    if (video.paused) video.play();
+  };
+  window.addEventListener('click', unmuteVideo, { once: true });
+
+  return videoTexture;
+}
+
+    const screenFrame = new THREE.Mesh(new THREE.BoxGeometry(15.8, 7.6, 0.35), goldMat);
+    screenFrame.position.set(0, 4.9, -13.55);
+    scene.add(screenFrame);
+
+    const screenMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(15.2, 7.1),
+      new THREE.MeshBasicMaterial({ map: createMainScreenTexture() })
+    );
+    screenMesh.position.set(0, 4.9, -13.34);
+    scene.add(screenMesh);
+
+    // Chùm tia máy chiếu
+    const beamGeo = new THREE.ConeGeometry(6.8, 30, 32, 1, true);
+    beamGeo.rotateX(Math.PI / 2);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xf7e3b2,
+      transparent: true,
+      opacity: 0.055,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    const projectorBeam = new THREE.Mesh(beamGeo, beamMat);
+    projectorBeam.position.set(0, 6.75, 1.5);
+    projectorBeam.rotation.x = 0.13;
+    scene.add(projectorBeam);
+
+    const projectorLens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.4, 0.6, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfff5db })
+    );
+    projectorLens.rotation.x = Math.PI / 2;
+    projectorLens.position.set(0, 8.8, 17.2);
+    scene.add(projectorLens);
+
+    // =========================================================================
+    // 5. POSTER HAI BÊN TƯỜNG & TIA VÒM GỢI Ý 3D
+    // =========================================================================
+    const interactiveMeshes = [];
+    const posterMeshById = {};
+    const posterPosById = {};
+    const recArcsGroup = new THREE.Group();
+    scene.add(recArcsGroup);
+
+    function createPosterTexture(movie, isQuality) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 720;
+      const ctx = canvas.getContext('2d');
+
+      const grad = ctx.createLinearGradient(0, 0, 512, 720);
+      grad.addColorStop(0, movie.bg1);
+      grad.addColorStop(1, movie.bg2);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 720);
+
+      ctx.fillStyle = movie.accent + '28';
+      ctx.beginPath();
+      ctx.arc(256, 290, 155, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = isQuality ? '#e5be67' : 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = isQuality ? 10 : 5;
+      ctx.strokeRect(20, 20, 472, 680);
+
+      ctx.fillStyle = isQuality ? '#e5be67' : movie.accent;
+      ctx.beginPath();
+      ctx.roundRect(66, 56, 380, 54, 27);
+      ctx.fill();
+
+      ctx.fillStyle = isQuality ? '#1a1103' : '#ffffff';
+      ctx.font = '700 24px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(movie.tag.toUpperCase(), 256, 92);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 46px "Playfair Display", serif';
+      const words = movie.title.split(' ');
+      if (words.length >= 2) {
+        ctx.fillText(words.slice(0, Math.ceil(words.length / 2)).join(' '), 256, 290);
+        ctx.fillText(words.slice(Math.ceil(words.length / 2)).join(' '), 256, 350);
+      } else {
+        ctx.fillText(movie.title, 256, 325);
+      }
+
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.font = '500 28px Inter, sans-serif';
+      ctx.fillText(`(${movie.year})`, 256, 415);
+
+      ctx.fillStyle = 'rgba(0,0,0,0.48)';
+      ctx.beginPath();
+      ctx.roundRect(56, 500, 400, 148, 18);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(243,216,147,0.45)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      ctx.fillStyle = '#f3d893';
+      ctx.font = '700 44px "Playfair Display", serif';
+      ctx.fillText(`${movie.avgRating.toFixed(2)} / 5`, 256, 566);
+
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '500 26px Inter, sans-serif';
+      ctx.fillText(`${movie.ratingCount.toLocaleString('vi-VN')} lượt`, 256, 616);
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function addPoster(movie, side, index) {
+      const isQuality = side === 1;
+      const z = -9.0 + index * 4.5;
+      const x = side * (ROOM_W / 2 - 0.34);
+
+      const frameGroup = new THREE.Group();
+      frameGroup.position.set(x, 4.35, z);
+      frameGroup.rotation.y = side === -1 ? Math.PI / 2 : -Math.PI / 2;
+
+      const frame = new THREE.Mesh(
+        new THREE.BoxGeometry(3.15, 4.45, 0.16),
+        isQuality ? goldMat : new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.4, metalness: 0.5 })
+      );
+      frameGroup.add(frame);
+
+      const posterTex = createPosterTexture(movie, isQuality);
+      const posterMat = new THREE.MeshStandardMaterial({
+        map: posterTex,
+        emissiveMap: posterTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.55,
+        roughness: 0.35
+      });
+      const posterMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 4.05), posterMat);
+      posterMesh.position.z = 0.09;
+
+      posterMesh.userData = {
+        kind: 'poster',
+        movieObj: movie,
+        title: `${movie.title} (${movie.year})`,
+        tooltipSub: `${movie.avgRating.toFixed(2)}/5 • ${movie.ratingCount.toLocaleString('vi-VN')} lượt`,
+        badge: movie.badge,
+        stat1Label: 'Điểm TB',
+        stat1Value: `${movie.avgRating.toFixed(2)} / 5`,
+        stat2Label: 'Lượt chấm',
+        stat2Value: movie.ratingCount.toLocaleString('vi-VN'),
+        desc: movie.desc,
+        focusPos: new THREE.Vector3(side * (ROOM_W / 2 - 6.8), 4.35, z),
+        focusTarget: new THREE.Vector3(x, 4.35, z),
+        guideStand: new THREE.Vector3(side * (ROOM_W / 2 - 2.6), 0, z),
+        guideSpeech: `Đây là "${movie.title}" năm ${movie.year}, đạt ${movie.avgRating.toFixed(2)} sao trên ${movie.ratingCount.toLocaleString('vi-VN')} lượt đánh giá.`,
+        baseEmissive: 0.55
+      };
+
+      posterMeshById[movie.id] = posterMesh;
+      posterPosById[movie.id] = new THREE.Vector3(x - side * 0.25, 4.35, z);
+
+      frameGroup.add(posterMesh);
+      interactiveMeshes.push(posterMesh);
+      scene.add(frameGroup);
+    }
+
+    POSTERS_LEFT.forEach((m, i) => addPoster(m, -1, i));
+    POSTERS_RIGHT.forEach((m, i) => addPoster(m, 1, i));
+
+    function clearRecArcs() {
+      while (recArcsGroup.children.length > 0) {
+        const obj = recArcsGroup.children[0];
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+        recArcsGroup.remove(obj);
+      }
+      Object.values(posterMeshById).forEach(mesh => {
+        mesh.material.emissiveIntensity = mesh.userData.baseEmissive;
+      });
+    }
+
+
+    // =========================================================================
+    // 6. BẢNG MARQUEE THỂ LOẠI
+    // =========================================================================
+    function createMarqueeTexture(data, isGold) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 760;
+      canvas.height = 420;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#18070b';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = isGold ? '#e5be67' : '#fb7185';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+
+      ctx.fillStyle = isGold ? '#f3d893' : '#ff99ac';
+      ctx.font = '700 32px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(data.title, 380, 78);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.font = '400 22px Inter, sans-serif';
+      ctx.fillText(data.subtitle, 380, 114);
+
+      data.items.forEach((item, idx) => {
+        const y = 160 + idx * 78;
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.beginPath();
+        ctx.roundRect(52, y - 34, 656, 60, 12);
+        ctx.fill();
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 30px "Playfair Display", serif';
+        ctx.fillText(item.name, 80, y + 7);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = item.color;
+        ctx.font = '700 28px Inter, sans-serif';
+        ctx.fillText(item.value, 680, y + 7);
+      });
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createMarqueeBoard(data, side) {
+      const isGold = side === 1;
+      const group = new THREE.Group();
+      group.position.set(side * 7.6, 8.4, -10.8);
+      group.rotation.y = side * -0.22;
+
+      group.add(new THREE.Mesh(new THREE.BoxGeometry(5.6, 3.15, 0.28), goldMat));
+      const tex = createMarqueeTexture(data, isGold);
+      const face = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.25, 2.85),
+        new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.72 })
+      );
+      face.position.z = 0.15;
+
+      face.userData = {
+        kind: 'marquee',
+        title: data.title,
+        tooltipSub: data.subtitle,
+        badge: data.badge,
+        stat1Label: 'Điểm nổi bật',
+        stat1Value: data.rating,
+        stat2Label: 'Quy mô',
+        stat2Value: data.votes,
+        desc: data.desc,
+        focusPos: new THREE.Vector3(side * 5.2, 7.6, -2.5),
+        focusTarget: new THREE.Vector3(side * 7.6, 8.4, -10.8),
+        guideStand: new THREE.Vector3(side * 5.2, 0, -9.2),
+        guideSpeech: side === -1
+          ? 'Comedy với 356.580 lượt và Drama 354.529 lượt hút khách nhất. Horror điểm thấp nhất chỉ 3.215.'
+          : 'Film-Noir 4.075, Documentary 3.933 và War 3.893 là 3 thể loại có điểm trung bình cao nhất.',
+        baseEmissive: 0.72
+      };
+
+      group.add(face);
+      interactiveMeshes.push(face);
+      scene.add(group);
+    }
+
+    createMarqueeBoard(MARQUEE_LEFT, -1);
+    createMarqueeBoard(MARQUEE_RIGHT, 1);
+
+    // =========================================================================
+    // 7. DÃY GHẾ KHÁN GIẢ & NHÂN VẬT KHÁN GIẢ 3D THEO MẬT ĐỘ DỮ LIỆU
+    // =========================================================================
+    const audienceMembers = [];
+    const seatBaseGeo = new THREE.BoxGeometry(0.86, 0.36, 0.78);
+    const seatBackGeo = new THREE.BoxGeometry(0.86, 0.92, 0.22);
+    const armGeo = new THREE.BoxGeometry(0.12, 0.56, 0.72);
+    const audTorsoGeo = new THREE.CylinderGeometry(0.2, 0.25, 0.58, 12);
+    const audHeadGeo = new THREE.SphereGeometry(0.19, 14, 14);
+    const maleMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.55 });
+    const femaleMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.55 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf4cfa8, roughness: 0.6 });
+
+    SEAT_ROWS_DATA.forEach((row, rIdx) => {
+      const z = -6.8 + rIdx * 2.25;
+      const tierY = rIdx * 0.42;
+
+      const step = new THREE.Mesh(
+        new THREE.BoxGeometry(13.4, tierY + 0.2, 2.15),
+        new THREE.MeshStandardMaterial({ color: 0x1a0b0e, roughness: 0.9 })
+      );
+      step.position.set(0, (tierY + 0.2) / 2 - 0.1, z);
+      scene.add(step);
+
+      // Viền LED ánh sáng phân màu theo tỷ lệ giới tính (Nam 75.4% xanh / Nữ 24.6% hồng)
+      const maleBar = new THREE.Mesh(new THREE.BoxGeometry(13.4 * 0.754, 0.06, 0.07), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      maleBar.position.set(-13.4 * 0.123, tierY + 0.09, z - 1.08);
+      scene.add(maleBar);
+
+      const femaleBar = new THREE.Mesh(new THREE.BoxGeometry(13.4 * 0.246, 0.06, 0.07), new THREE.MeshBasicMaterial({ color: 0xf472b6 }));
+      femaleBar.position.set(13.4 * 0.377, tierY + 0.09, z - 1.08);
+      scene.add(femaleBar);
+
+      const rowMat = new THREE.MeshStandardMaterial({
+        color: row.color,
+        emissive: row.color,
+        emissiveIntensity: row.highlight ? 0.26 : 0.1,
+        roughness: 0.78
+      });
+
+      const seatCount = 10;
+      const spacingX = 1.18;
+      const startX = -((seatCount - 1) * spacingX) / 2;
+
+      for (let s = 0; s < seatCount; s++) {
+        const sx = startX + s * spacingX;
+        const base = new THREE.Mesh(seatBaseGeo, rowMat);
+        base.position.set(sx, tierY + 0.42, z);
+        const back = new THREE.Mesh(seatBackGeo, rowMat);
+        back.position.set(sx, tierY + 0.96, z + 0.34);
+        const armL = new THREE.Mesh(armGeo, goldMat);
+        armL.position.set(sx - 0.46, tierY + 0.56, z + 0.04);
+
+        const dataPayload = {
+          kind: 'seat',
+          title: `Dãy ghế: ${row.age}`,
+          tooltipSub: `TB: ${row.rating.toFixed(3)}/5 • ${row.votes.toLocaleString('vi-VN')} lượt`,
+          badge: row.highlight ? 'Nhóm đông nhất toàn rạp' : 'Hành vi khán giả',
+          stat1Label: 'Điểm TB',
+          stat1Value: `${row.rating.toFixed(3)} / 5`,
+          stat2Label: 'Lượt đánh giá',
+          stat2Value: row.votes.toLocaleString('vi-VN'),
+          desc: row.note,
+          rowMaterial: rowMat,
+          baseEmissive: row.highlight ? 0.26 : 0.1,
+          focusPos: new THREE.Vector3(0, tierY + 4.4, z + 5.8),
+          focusTarget: new THREE.Vector3(0, tierY + 1.0, z),
+          guideStand: new THREE.Vector3(-8.2, 0, z),
+          guideSpeech: `Nhóm ${row.age} có ${row.votes.toLocaleString('vi-VN')} lượt đánh giá, điểm trung bình ${row.rating.toFixed(3)} trên 5.`
+        };
+
+        base.userData = dataPayload;
+        back.userData = dataPayload;
+        scene.add(base, back, armL);
+        interactiveMeshes.push(base, back);
+
+        // Đặt nhân vật khán giả 3D theo mật độ thực tế (occupancy)
+        const threshold = Math.round(row.occupancy * seatCount);
+        const orderIndex = Math.abs(s - 4.5); // Ưu tiên ngồi từ giữa ra hai bên
+        const occupied = orderIndex < threshold / 2;
+
+        if (occupied) {
+          const isMale = s < 7 || (s === 7 && rIdx % 2 === 0); // ~75% Nam vs ~25% Nữ
+          const person = new THREE.Group();
+          person.position.set(sx, tierY + 0.62, z - 0.02);
+
+          const torso = new THREE.Mesh(audTorsoGeo, isMale ? maleMat : femaleMat);
+          torso.position.y = 0.29;
+          const head = new THREE.Mesh(audHeadGeo, skinMat);
+          head.position.y = 0.78;
+          person.add(torso, head);
+
+          scene.add(person);
+          audienceMembers.push({ group: person, phase: rIdx * 0.8 + s * 0.5 });
+        }
+      }
+    });
+
+    // =========================================================================
+    // 8. NHÂN VẬT HƯỚNG DẪN VIÊN 3D (CINEMA USHER TOUR GUIDE)
+    // =========================================================================
+    const guideGroup = new THREE.Group();
+    guideGroup.position.set(-7.6, 0, 7.5);
+
+    const usherRedMat = new THREE.MeshStandardMaterial({ color: 0x8f1122, roughness: 0.55 });
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x1c1416, roughness: 0.7 });
+
+    const legGeo = new THREE.CylinderGeometry(0.11, 0.09, 0.72, 12);
+    const leftLeg = new THREE.Mesh(legGeo, darkMat);
+    leftLeg.position.set(-0.16, 0.36, 0);
+    const rightLeg = new THREE.Mesh(legGeo, darkMat);
+    rightLeg.position.set(0.16, 0.36, 0);
+    guideGroup.add(leftLeg, rightLeg);
+
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.92, 16), usherRedMat);
+    torso.position.set(0, 1.12, 0);
+    guideGroup.add(torso);
+
+    const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.1, 16), goldMat);
+    belt.position.set(0, 0.88, 0);
+    guideGroup.add(belt);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 20), skinMat);
+    head.position.set(0, 1.88, 0);
+    guideGroup.add(head);
+
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 10), eyeMat);
+    eyeL.position.set(-0.1, 1.92, 0.25);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.1;
+    guideGroup.add(eyeL, eyeR);
+
+    const capBase = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.31, 0.18, 16), usherRedMat);
+    capBase.position.set(0, 2.15, 0);
+    const capTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.05, 16), goldMat);
+    capTrim.position.set(0, 2.08, 0);
+    guideGroup.add(capBase, capTrim);
+
+    const armCyl = new THREE.CylinderGeometry(0.085, 0.075, 0.65, 12);
+    const leftArm = new THREE.Mesh(armCyl, usherRedMat);
+    leftArm.position.set(-0.42, 1.18, 0);
+    leftArm.rotation.z = 0.15;
+
+    const rightArmPivot = new THREE.Group();
+    rightArmPivot.position.set(0.42, 1.42, 0);
+    const rightArm = new THREE.Mesh(armCyl, usherRedMat);
+    rightArm.position.set(0, -0.26, 0.18);
+    rightArm.rotation.x = -0.9;
+    const flashlight = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.24, 10), goldMat);
+    flashlight.rotation.x = Math.PI / 2;
+    flashlight.position.set(0, -0.45, 0.48);
+    const flashCone = new THREE.Mesh(
+      new THREE.ConeGeometry(0.5, 2.1, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfde68a, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+    );
+    flashCone.rotation.x = -Math.PI / 2;
+    flashCone.position.set(0, -0.45, 1.55);
+    rightArmPivot.add(rightArm, flashlight, flashCone);
+    guideGroup.add(leftArm, rightArmPivot);
+    scene.add(guideGroup);
+
+    const guideBubble = document.getElementById('guide-bubble');
+    const guideBubbleText = document.getElementById('guide-bubble-text');
+    let guideTargetPos = null;
+    let isTourRunning = false;
+    let tourStepIndex = 0;
+    let tourTimer = null;
+
+    const TOUR_STOPS = [
+      { pos: new THREE.Vector3(0, 0, -9.2), camPos: new THREE.Vector3(0, 4.8, 8.8), camTarget: new THREE.Vector3(0, 4.5, -13), text: 'Xin chào! Hôm nay tôi sẽ dẫn bạn tham quan rạp chiếu phim' },
+      { pos: new THREE.Vector3(-8.8, 0, 0), camPos: new THREE.Vector3(-3.2, 4.5, 2.0), camTarget: new THREE.Vector3(-11.6, 4.2, 0), text: 'Tường trái là top các phim phổ biến nhất' },
+      { pos: new THREE.Vector3(8.8, 0, 0), camPos: new THREE.Vector3(3.2, 4.5, 2.0), camTarget: new THREE.Vector3(11.6, 4.2, 0), text: 'Tường phải là top phim có điểm đánh giá cao nhất' },
+      { pos: new THREE.Vector3(-5.0, 0, -8.8), camPos: new THREE.Vector3(0, 7.2, 1.8), camTarget: new THREE.Vector3(0, 7.9, -11.5), text: 'Hai màn hình nhỏ phía trên cho thấy thể loại hút khách nhất và thể loại điểm cao nhất.' },
+      { pos: new THREE.Vector3(-8.2, 0, 2.0), camPos: new THREE.Vector3(-9.5, 7.8, 9.2), camTarget: new THREE.Vector3(0, 1.5, 0), text: 'Nhìn vào dãy ghế khán giả: nhóm 25 đến 34 tuổi ngồi kín nhất, nam chiếm 75.4% và càng lớn tuổi chấm càng dễ tính.' }
+    ];
+
+    function sayGuide(text, shouldSpeak = true) {
+      guideBubbleText.textContent = text;
+      guideBubble.classList.remove('opacity-0');
+      if (shouldSpeak) speakText(text);
+    }
+
+    function sendGuideTo(pos, speech) {
+      guideTargetPos = new THREE.Vector3(
+        THREE.MathUtils.clamp(pos.x, -10.5, 10.5),
+        0,
+        THREE.MathUtils.clamp(pos.z, -9.8, 13.5)
+      );
+      if (speech) sayGuide(speech);
+    }
+
+window.currentUtter = null;
+
+    function speakAndThenNext(text, onFinishCallback) {
+      let called = false;
+      const done = () => {
+        if (called) return;
+        called = true;
+        clearTimeout(safetyTimer);
+        guideBubble.classList.add('opacity-0');
+        if (onFinishCallback) onFinishCallback();
+      };
+
+      // Hiện bong bóng thoại
+      guideBubbleText.textContent = text;
+      guideBubble.classList.remove('opacity-0');
+
+      // Bộ đếm dự phòng (tránh Chrome nuốt sự kiện onend làm đứng tour)
+      const estimatedMs = Math.max(4000, text.length * 85);
+      const safetyTimer = setTimeout(done, estimatedMs);
+
+      if (!audioEnabled || !('speechSynthesis' in window)) {
+        clearTimeout(safetyTimer);
+        setTimeout(done, Math.max(3000, text.length * 60));
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.lang = 'vi-VN';
+      utter.rate = 1.0;
+      const voices = window.speechSynthesis.getVoices();
+      const viVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('vi'));
+      if (viVoice) utter.voice = viVoice;
+
+      window.currentUtter = utter;
+
+      utter.onend = () => {
+        setTimeout(done, 1000); // Đọc xong nghỉ 1 giây rồi đi tiếp
+      };
+      utter.onerror = () => {
+        done();
+      };
+
+      window.speechSynthesis.speak(utter);
+    }
+
+    function runTourStep() {
+      if (!isTourRunning) return;
+
+      // Hết tất cả các điểm -> Tự dừng hẳn tour
+      if (tourStepIndex >= TOUR_STOPS.length) {
+        isTourRunning = false;
+        tourStepIndex = 0;
+        tourBtnLabel.textContent = 'Bắt đầu Tour HDV';
+        btnTourGuide.classList.remove('active');
+        guideBubble.classList.add('opacity-0');
+        return;
+      }
+
+      const stop = TOUR_STOPS[tourStepIndex];
+
+      // Chỉ cho HDV đi tới điểm (để chuỗi rỗng '' tránh đọc chồng 2 lần)
+      sendGuideTo(stop.pos, '');
+      targetCamPos.copy(stop.camPos);
+      targetLookAt.copy(stop.camTarget);
+      isTransitioning = true;
+
+      tourStepIndex++;
+
+      // Đọc hết câu -> nghỉ 1 giây -> mới gọi bước tiếp theo
+      speakAndThenNext(stop.text, () => {
+        if (isTourRunning) {
+          tourTimer = setTimeout(runTourStep, 100);
+        }
+      });
+    }
+
+    const btnTourGuide = document.getElementById('btn-tour-guide');
+    const tourBtnLabel = document.getElementById('tour-btn-label');
+
+    btnTourGuide.addEventListener('click', () => {
+      isTourRunning = !isTourRunning;
+      if (isTourRunning) {
+        playChime(523.25, 659.25, 0.2);
+        tourBtnLabel.textContent = 'Dừng Tour HDV';
+        btnTourGuide.classList.add('active');
+        tourStepIndex = 0;
+        runTourStep();
+      } else {
+        tourBtnLabel.textContent = 'Bắt đầu Tour HDV';
+        btnTourGuide.classList.remove('active');
+        clearTimeout(tourTimer);
+        guideBubble.classList.add('opacity-0');
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      }
+    });
+
+    const keysPressed = {};
+    const searchInput = document.getElementById('movie-search-input');
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === searchInput) return;
+      const k = e.key.toLowerCase();
+      keysPressed[k] = true;
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        guideTargetPos = null;
+        if (isTourRunning) {
+          isTourRunning = false;
+          clearTimeout(tourTimer);
+          tourBtnLabel.textContent = 'Bắt đầu Tour HDV';
+          btnTourGuide.classList.remove('active');
+        }
+      }
+    });
+    window.addEventListener('keyup', (e) => {
+      keysPressed[e.key.toLowerCase()] = false;
+    });
+
+    // =========================================================================
+    // 9. CAMERA TOUR, SEARCH AUTOCOMPLETE & DETAIL CARD
+    // =========================================================================
+    const VIEWS = {
+      overview: { pos: new THREE.Vector3(0, 5.8, 17.2), target: new THREE.Vector3(0, 3.6, -8.5) },
+      marquee: { pos: new THREE.Vector3(0, 7.2, 2.0), target: new THREE.Vector3(0, 7.9, -11.5) },
+      posters: { pos: new THREE.Vector3(0, 4.4, 7.5), target: new THREE.Vector3(0, 4.2, -3.5) },
+      seating: { pos: new THREE.Vector3(-9.2, 8.6, 9.8), target: new THREE.Vector3(0, 1.5, -0.5) }
+    };
+
+    let targetCamPos = VIEWS.overview.pos.clone();
+    let targetLookAt = VIEWS.overview.target.clone();
+    let isTransitioning = false;
+
+    const seatingLegend = document.getElementById('seating-legend');
+    const detailCard = document.getElementById('detail-card');
+
+    function closeDetail() {
+      detailCard.classList.add('opacity-0', 'translate-x-6', 'pointer-events-none');
+    }
+    document.getElementById('btn-close-detail').addEventListener('click', closeDetail);
+
+    function openDetail(d) {
+      document.getElementById('detail-badge').textContent = d.badge || 'MovieLens-1M';
+      document.getElementById('detail-title').textContent = d.title;
+      document.getElementById('detail-genres').textContent = d.movieObj ? d.movieObj.genres.join(' • ') : '';
+      document.getElementById('detail-desc').textContent = d.desc;
+      document.getElementById('detail-stats').innerHTML = `
+        <div class="p-2.5 rounded-xl bg-black/40 border border-gold-500/20">
+          <div class="text-[10px] text-amber-100/60 uppercase">${d.stat1Label}</div>
+          <div class="font-serif font-bold text-base text-gold-300">${d.stat1Value}</div>
+        </div>
+        <div class="p-2.5 rounded-xl bg-black/40 border border-gold-500/20">
+          <div class="text-[10px] text-amber-100/60 uppercase">${d.stat2Label}</div>
+          <div class="font-serif font-bold text-base text-white">${d.stat2Value}</div>
+        </div>
+      `;
+
+      const recSection = document.getElementById('rec-section');
+      const recList = document.getElementById('rec-list');
+      if (d.movieObj) {
+        const recs = getSimilarMovies(d.movieObj, 3);
+        //drawRecommendationArcs(d.movieObj, recs);
+        recList.innerHTML = '';
+        recs.forEach(r => {
+          const btn = document.createElement('button');
+          btn.className = 'w-full text-left p-2 rounded-xl bg-white/5 hover:bg-gold-500/20 border border-gold-500/20 transition flex items-center justify-between gap-2';
+          btn.innerHTML = `
+            <div>
+              <div class="text-xs font-semibold text-white">${r.movie.title} (${r.movie.year})</div>
+              <div class="text-[10px] text-amber-100/60">Chung: ${r.shared.join(', ') || 'Cùng phong cách điểm'}</div>
+            </div>
+            <span class="shrink-0 text-[11px] font-bold text-gold-300 bg-velvet-800/90 px-2 py-0.5 rounded-full border border-gold-400/40">${r.pct}%</span>
+          `;
+          btn.addEventListener('click', () => selectMovieById(r.movie.id));
+          recList.appendChild(btn);
+        });
+        recSection.classList.remove('hidden');
+      } else {
+        clearRecArcs();
+        recSection.classList.add('hidden');
+      }
+      detailCard.classList.remove('opacity-0', 'translate-x-6', 'pointer-events-none');
+    }
+
+    const searchDropdown = document.getElementById('search-dropdown');
+    const btnClearSearch = document.getElementById('btn-clear-search');
+
+    function selectMovieById(id) {
+      const movie = ALL_MOVIES.find(m => m.id === id);
+      if (!movie) return;
+      playChime(587.33, 880, 0.28);
+      searchDropdown.classList.add('hidden');
+      searchInput.value = movie.title;
+      btnClearSearch.classList.remove('hidden');
+
+      const mesh = posterMeshById[id];
+      if (mesh) {
+        openDetail(mesh.userData);
+        targetCamPos.copy(mesh.userData.focusPos);
+        targetLookAt.copy(mesh.userData.focusTarget);
+        isTransitioning = true;
+        sendGuideTo(mesh.userData.guideStand, `Mình đã nối tia sáng gợi ý 3 phim tương tự với "${movie.title}"!`);
+      } else {
+        openDetail({
+          movieObj: movie,
+          title: `${movie.title} (${movie.year})`,
+          badge: 'Kho dữ liệu MovieLens-1M',
+          stat1Label: 'Điểm TB',
+          stat1Value: `${movie.avgRating.toFixed(2)} / 5`,
+          stat2Label: 'Lượt chấm',
+          stat2Value: movie.ratingCount.toLocaleString('vi-VN'),
+          desc: movie.desc
+        });
+        targetCamPos.copy(VIEWS.overview.pos);
+        targetLookAt.copy(VIEWS.overview.target);
+        isTransitioning = true;
+        sendGuideTo(new THREE.Vector3(0, 0, -7.8), `Đã tìm thấy "${movie.title}" đạt ${movie.avgRating.toFixed(2)} sao và gợi ý 3 phim tương tự!`);
+      }
+    }
+
+    function renderSearchDropdown(query = '') {
+      const q = query.trim().toLowerCase();
+      const filtered = ALL_MOVIES.filter(m =>
+        m.title.toLowerCase().includes(q) || m.genres.some(g => g.toLowerCase().includes(q))
+      ).slice(0, 25);
+
+      searchDropdown.innerHTML = '';
+      if (filtered.length === 0) {
+        searchDropdown.innerHTML = '<div class="text-xs text-amber-100/50 p-2 text-center">Không tìm thấy phim phù hợp</div>';
+      } else {
+        filtered.forEach(m => {
+          const item = document.createElement('button');
+          item.className = 'w-full text-left px-2.5 py-2 rounded-lg hover:bg-gold-500/20 flex items-center justify-between gap-2 transition';
+          item.innerHTML = `
+            <div>
+              <div class="text-xs font-medium text-white">${m.title} <span class="text-amber-100/50">(${m.year})</span></div>
+              <div class="text-[10px] text-amber-100/60">${m.genres.join(' • ')}</div>
+            </div>
+            <span class="text-[10px] font-semibold text-gold-300">${m.avgRating.toFixed(2)}★</span>
+          `;
+          item.addEventListener('click', () => selectMovieById(m.id));
+          searchDropdown.appendChild(item);
+        });
+      }
+      searchDropdown.classList.remove('hidden');
+    }
+
+    searchInput.addEventListener('focus', () => renderSearchDropdown(searchInput.value));
+    searchInput.addEventListener('input', () => {
+      btnClearSearch.classList.toggle('hidden', searchInput.value.length === 0);
+      renderSearchDropdown(searchInput.value);
+    });
+    btnClearSearch.addEventListener('click', () => {
+      searchInput.value = '';
+      btnClearSearch.classList.add('hidden');
+      searchDropdown.classList.add('hidden');
+      clearRecArcs();
+      closeDetail();
+    });
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('#movie-search-input, #search-dropdown')) searchDropdown.classList.add('hidden');
+    });
+
+    function goToView(viewKey) {
+      const v = VIEWS[viewKey];
+      if (!v) return;
+      targetCamPos.copy(v.pos);
+      targetLookAt.copy(v.target);
+      isTransitioning = true;
+      document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.view === viewKey);
+      });
+      const showLegend = viewKey === 'seating';
+      seatingLegend.classList.toggle('opacity-0', !showLegend);
+      seatingLegend.classList.toggle('-translate-x-4', !showLegend);
+      seatingLegend.classList.toggle('pointer-events-none', !showLegend);
+    }
+
+    document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        closeDetail();
+        goToView(btn.dataset.view);
+      });
+    });
+
+    controls.addEventListener('start', () => { isTransitioning = false; });
+
+    // =========================================================================
+    // 10. RAYCASTING (HOVER & CLICK)
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const tooltip = document.getElementById('tooltip');
+    const tooltipTitle = document.getElementById('tooltip-title');
+    const tooltipSub = document.getElementById('tooltip-sub');
+    let hoveredObj = null;
+
+    function resetHover() {
+      if (!hoveredObj) return;
+      const d = hoveredObj.userData;
+      if (d.kind === 'seat' && d.rowMaterial) {
+        d.rowMaterial.emissiveIntensity = d.baseEmissive;
+      } else if (hoveredObj.material && d.baseEmissive !== undefined) {
+        hoveredObj.material.emissiveIntensity = d.baseEmissive;
+      }
+      hoveredObj = null;
+      document.body.style.cursor = 'default';
+      tooltip.classList.remove('visible');
+    }
+
+    function updatePointer(e) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    window.addEventListener('pointermove', (e) => {
+      updatePointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length > 0) {
+        const hit = hits[0].object;
+        if (hoveredObj !== hit) {
+          resetHover();
+          hoveredObj = hit;
+          const d = hit.userData;
+          if (d.kind === 'seat' && d.rowMaterial) d.rowMaterial.emissiveIntensity = 0.6;
+          else hit.material.emissiveIntensity = Math.min(1.0, (d.baseEmissive || 0.5) + 0.35);
+          document.body.style.cursor = 'pointer';
+          tooltipTitle.textContent = d.title;
+          tooltipSub.textContent = d.tooltipSub;
+        }
+        tooltip.style.left = `${e.clientX}px`;
+        tooltip.style.top = `${e.clientY}px`;
+        tooltip.classList.add('visible');
+      } else {
+        resetHover();
+      }
+    });
+
+    window.addEventListener('click', (e) => {
+      if (e.target.closest('button, nav, header, aside, #detail-card, #search-dropdown, label')) return;
+      updatePointer(e);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length > 0) {
+        playChime(523.25, 783.99, 0.22);
+        const d = hits[0].object.userData;
+        openDetail(d);
+        if (d.focusPos && d.focusTarget) {
+          targetCamPos.copy(d.focusPos);
+          targetLookAt.copy(d.focusTarget);
+          isTransitioning = true;
+        }
+        if (d.guideStand) sendGuideTo(d.guideStand, d.guideSpeech);
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 11. ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    const bubbleVec = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      if (isTransitioning) {
+        camera.position.lerp(targetCamPos, 0.055);
+        controls.target.lerp(targetLookAt, 0.055);
+        if (camera.position.distanceTo(targetCamPos) < 0.08 && controls.target.distanceTo(targetLookAt) < 0.08) {
+          isTransitioning = false;
+        }
+      }
+
+      // Di chuyển HDV
+      let isWalking = false;
+      const speed = 5.2 * dt;
+      let mx = 0, mz = 0;
+      if (keysPressed['w'] || keysPressed['arrowup']) mz -= 1;
+      if (keysPressed['s'] || keysPressed['arrowdown']) mz += 1;
+      if (keysPressed['a'] || keysPressed['arrowleft']) mx -= 1;
+      if (keysPressed['d'] || keysPressed['arrowright']) mx += 1;
+
+      if (mx !== 0 || mz !== 0) {
+        const dir = new THREE.Vector3(mx, 0, mz).normalize();
+        guideGroup.position.x = THREE.MathUtils.clamp(guideGroup.position.x + dir.x * speed, -10.5, 10.5);
+        guideGroup.position.z = THREE.MathUtils.clamp(guideGroup.position.z + dir.z * speed, -9.8, 13.5);
+        guideGroup.rotation.y = Math.atan2(dir.x, dir.z);
+        isWalking = true;
+      } else if (guideTargetPos) {
+        const diff = new THREE.Vector3().subVectors(guideTargetPos, guideGroup.position);
+        diff.y = 0;
+        const dist = diff.length();
+        if (dist > 0.15) {
+          diff.normalize();
+          guideGroup.position.addScaledVector(diff, Math.min(dist, speed));
+          guideGroup.rotation.y = Math.atan2(diff.x, diff.z);
+          isWalking = true;
+        } else {
+          guideTargetPos = null;
+        }
+      }
+
+      if (isWalking) {
+        const swing = Math.sin(t * 10);
+        leftLeg.rotation.x = swing * 0.45;
+        rightLeg.rotation.x = -swing * 0.45;
+        leftArm.rotation.x = -swing * 0.35;
+        guideGroup.position.y = Math.abs(Math.cos(t * 10)) * 0.1;
+      } else {
+        leftLeg.rotation.x *= 0.85;
+        rightLeg.rotation.x *= 0.85;
+        leftArm.rotation.x *= 0.85;
+        guideGroup.position.y = Math.sin(t * 2.2) * 0.03;
+      }
+
+      // Chiếu bong bóng lời thoại lên đầu HDV
+      bubbleVec.copy(guideGroup.position);
+      bubbleVec.y += 2.85;
+      bubbleVec.project(camera);
+      if (bubbleVec.z < 1) {
+        guideBubble.style.left = `${(bubbleVec.x * 0.5 + 0.5) * window.innerWidth}px`;
+        guideBubble.style.top = `${(-bubbleVec.y * 0.5 + 0.5) * window.innerHeight}px`;
+      }
+
+      // Khán giả đung đưa nhẹ tự nhiên
+      for (let i = 0; i < audienceMembers.length; i++) {
+        const a = audienceMembers[i];
+        a.group.rotation.z = Math.sin(t * 1.4 + a.phase) * 0.04;
+      }
+
+      // Hiệu ứng nhấp nháy nhẹ màn ảnh & máy chiếu
+      beamMat.opacity = 0.05 + Math.sin(t * 2.4) * 0.009 + Math.sin(t * 7.1) * 0.003;
+      screenLight.intensity = 28 + Math.sin(t * 3.1) * 2.2;
+      starMat.opacity = 0.7 + Math.sin(t * 1.4) * 0.14;
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('load', () => {
+      animate();
+      sayGuide('Xin chào! Nhấn "Bắt đầu Tour HDV", bật 🔊 Âm thanh, hoặc tìm 1 trong 80 phim ở góc trên trái nhé!', false);
+    });
+  </script>
+</body>
+</html>
